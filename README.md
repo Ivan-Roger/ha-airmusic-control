@@ -19,16 +19,15 @@ and enter the radio's IP.
 - **Source** = the radio's own top-level modes (Internet Radio, Local Radio, DAB, FM, AUX, Bluetooth, Spotify…),
   read from the radio's menu — so it is not limited to internet radio
 - Selecting *Internet Radio* or *DAB* plays the last station, or the first favourite
-- Internet radio favourites, FM presets, DAB favourites and DAB stations in the media browser, playable as
-  `media_content_type: channel`
+- Media browser with one folder per source (internet radio favourites, FM presets, DAB favourites
+  and stations), playable as `media_content_type: channel`
 - Play any URL / media-source item via the radio's DLNA renderer (falls back to `/LocalPlay`);
   not verified on real hardware, see [Roadmap](#roadmap)
 - FM: next/previous search for the next station; tune with `media_content_type: channel` and a
   frequency (`101.1`); the frequency and broadcast text are shown (attribute `fm_frequency`)
 - *FM auto-scan* button (replaces the radio's FM presets)
 - Podcasts: progress and seeking, play/pause, next/previous jump 30 s forward or 15 s back.
-  A known episode can be played with
-  `media_content_id: "podcast:podid=<id>&epsoid=<id>&podname=<name>"`
+  A known episode can be played with `media_content_id: "podcast:podid=<id>&epsoid=<id>&podname=<name>"`
 - Now-playing station / artist / title and artwork when the radio provides them (artwork unverified)
 
 ## Why it is more responsive
@@ -83,7 +82,6 @@ Polling interval and request gap are also adjustable.
   language option, because `/init?language=` changes the radio's language.
 - [ ] Artwork. The radio offers none, so it needs an online lookup (station logos, song covers).
 - [ ] Sleep timer (remote key 12, untested).
-- [ ] Folders in the media browser instead of one flat list.
 
 ## Development
 ```bash

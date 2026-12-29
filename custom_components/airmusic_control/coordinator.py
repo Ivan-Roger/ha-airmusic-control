@@ -61,7 +61,8 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
         )
         self.client = client
         self.sources: list[MenuItem] = []
-        self.stations: list[MenuItem] = []
+        # Source menu id -> its stations, in browsing order.
+        self.stations: dict[str, list[MenuItem]] = {}
         self.current_source_id: str | None = None
         # Source menu id -> id of the last station played there.
         self.last_stations: dict[str, str] = {}
@@ -91,17 +92,21 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
             self.stations = stations
             self._menus_loaded = True
 
-    async def _list_stations(self, sources: list[MenuItem]) -> list[MenuItem]:
-        """Internet radio favourites, FM presets, DAB favourites, all DAB stations."""
-        stations = await self.client.list_stations(IR_FAVORITES_MENU_ID)
-        if any(source.id == FM_MENU_ID for source in sources):
-            stations += await self.client.list_fm_presets()
+    async def _list_stations(
+        self, sources: list[MenuItem]
+    ) -> dict[str, list[MenuItem]]:
+        """Stations per source; DAB favourites come before all DAB stations."""
+        stations = {IR_MENU_ID: await self.client.list_stations(IR_FAVORITES_MENU_ID)}
         for source in sources:
-            if source.name.lower().startswith(DAB_MENU_PREFIX):
+            if source.id == FM_MENU_ID:
+                stations[FM_MENU_ID] = await self.client.list_fm_presets()
+            elif source.name.lower().startswith(DAB_MENU_PREFIX):
                 favorites = await self.client.list_stations(DAB_FAVORITES_MENU_ID)
                 for item in favorites:
                     item.name = f"{item.name} (DAB favourite)"
-                stations += favorites + await self.client.list_stations(source.id)
+                stations[DAB_MENU_ID] = favorites + await self.client.list_stations(
+                    source.id
+                )
         return stations
 
     async def async_refresh_stations(self) -> None:
@@ -133,7 +138,7 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
 
     def station_for(self, source_id: str) -> MenuItem | None:
         """What to play on selecting a source: last played, else a favourite."""
-        candidates = [s for s in self.stations if station_source(s.id) == source_id]
+        candidates = self.stations.get(source_id, [])
         last = self.last_stations.get(source_id)
         match = next((s for s in candidates if s.id == last), None)
         # DAB favourites are listed before the other DAB stations.
@@ -154,7 +159,7 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
         if source == IR_MENU_ID:
             self.last_stations[source] = IR_PREFIX + info.raw["cur_play_mx_id"]
         elif source == DAB_MENU_ID:
-            for station in self.stations:
+            for station in self.stations.get(DAB_MENU_ID, []):
                 if (
                     station.id.startswith(f"{DAB_MENU_ID}_")
                     and station.name.strip() == info.raw["title"].strip()

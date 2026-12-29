@@ -48,6 +48,10 @@ _LOGGER = logging.getLogger(__name__)
 # The client serialises requests itself; 0 lets a newer volume replace a queued one.
 PARALLEL_UPDATES = 0
 
+FOLDER_PREFIX = "source:"
+# Sources with stations, in browsing order; titles used if the menu is unknown.
+FOLDER_TITLES = {IR_MENU_ID: "Internet Radio", FM_MENU_ID: "FM", DAB_MENU_ID: "DAB"}
+
 STATE_MAP = {
     "off": MediaPlayerState.OFF,
     "idle": MediaPlayerState.IDLE,
@@ -374,7 +378,13 @@ class AirMusicPlayer(
         elif media_type == MediaType.CHANNEL:
             # media_id: a station id ("91_1", "ir:54865845", "fm:2") or its name
             station = next(
-                (s for s in self.coordinator.stations if media_id in (s.id, s.name)), None
+                (
+                    s
+                    for stations in self.coordinator.stations.values()
+                    for s in stations
+                    if media_id in (s.id, s.name)
+                ),
+                None,
             )
             await self._play_station(
                 station.id if station else media_id,
@@ -398,17 +408,19 @@ class AirMusicPlayer(
         if media_content_id and media_source.is_media_source_id(media_content_id):
             return await media_source.async_browse_media(self.hass, media_content_id)
 
-        await self.coordinator.async_refresh_stations()
-        children = [
-            BrowseMedia(
-                title=s.name,
-                media_class=MediaClass.CHANNEL,
-                media_content_id=s.id,
-                media_content_type=MediaType.CHANNEL,
-                can_play=True,
-                can_expand=False,
+        if media_content_id and media_content_id.startswith(FOLDER_PREFIX):
+            await self.coordinator.async_refresh_stations()
+            return self._source_folder(
+                media_content_id.removeprefix(FOLDER_PREFIX), with_children=True
             )
-            for s in self.coordinator.stations
+
+        # The radio may have been off when the integration started.
+        if not any(self.coordinator.stations.values()):
+            await self.coordinator.async_load_menus()
+        children = [
+            self._source_folder(source_id)
+            for source_id in FOLDER_TITLES
+            if self.coordinator.stations.get(source_id)
         ]
         try:
             children.append(await media_source.async_browse_media(self.hass, None))
@@ -419,6 +431,35 @@ class AirMusicPlayer(
             media_class=MediaClass.DIRECTORY,
             media_content_id="",
             media_content_type="root",
+            can_play=False,
+            can_expand=True,
+            children=children,
+        )
+
+    def _source_folder(self, source_id: str, with_children: bool = False) -> BrowseMedia:
+        """The stations of one source, named like the source itself."""
+        title = next(
+            (s.name for s in self.coordinator.sources if s.id == source_id),
+            FOLDER_TITLES.get(source_id, source_id),
+        )
+        children = None
+        if with_children:
+            children = [
+                BrowseMedia(
+                    title=s.name,
+                    media_class=MediaClass.CHANNEL,
+                    media_content_id=s.id,
+                    media_content_type=MediaType.CHANNEL,
+                    can_play=True,
+                    can_expand=False,
+                )
+                for s in self.coordinator.stations.get(source_id, [])
+            ]
+        return BrowseMedia(
+            title=title,
+            media_class=MediaClass.DIRECTORY,
+            media_content_id=f"{FOLDER_PREFIX}{source_id}",
+            media_content_type="source",
             can_play=False,
             can_expand=True,
             children=children,
