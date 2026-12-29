@@ -26,8 +26,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import AirMusicConfigEntry
 from .api import (
-    FM_MENU_ID,
-    FM_PREFIX,
+    DAB_MENU_ID,
+    IR_MENU_ID,
     KEY_NEXT,
     KEY_PLAY_PAUSE,
     KEY_POWER,
@@ -105,6 +105,12 @@ class AirMusicPlayer(
         # language, so remember the last source selected from Home Assistant.
         if (last := await self.async_get_last_state()) is None:
             return
+        self.coordinator.last_stations = {
+            **last.attributes.get("last_stations", {}),
+            **self.coordinator.last_stations,
+        }
+        if self.coordinator.current_source_id:
+            return  # already read from the radio
         name = last.attributes.get("source")
         for item in self.coordinator.sources:
             if item.name == name:
@@ -143,6 +149,10 @@ class AirMusicPlayer(
             if s.id == sid:
                 return s.name
         return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"last_stations": dict(self.coordinator.last_stations)}
 
     @property
     def media_title(self) -> str | None:
@@ -271,10 +281,28 @@ class AirMusicPlayer(
         if match is None:
             raise HomeAssistantError(f"Unknown source: {source}")
         await self._ensure_on()
-        await self._run(self._client.go_child(match.id))
-        self.coordinator.current_source_id = match.id
-        self.coordinator.async_update_listeners()
+        # Internet radio and DAB stay silent until a station is picked.
+        station = None
+        if match.id in (IR_MENU_ID, DAB_MENU_ID):
+            station = self.coordinator.station_for(match.id)
+        if station:
+            await self._play_station(station.id, station.name)
+        elif match.id == IR_MENU_ID:
+            raise HomeAssistantError("No internet radio favourite to play")
+        else:
+            await self._run(self._client.go_child(match.id))
+            self.coordinator.current_source_id = match.id
+        self.coordinator.apply(hold=3)
         await self._confirm()
+
+    async def _play_station(self, station_id: str, name: str) -> None:
+        try:
+            played = await self._client.play_station(station_id, name)
+        except AirMusicConnectionError as err:
+            raise HomeAssistantError(f"Radio did not respond: {err}") from err
+        if not played:
+            raise HomeAssistantError(f"The radio refused to play {name or station_id}")
+        self.coordinator.remember_station(station_id)
 
     # -- media --------------------------------------------------------------
 
@@ -290,17 +318,10 @@ class AirMusicPlayer(
             station = next(
                 (s for s in self.coordinator.stations if media_id in (s.id, s.name)), None
             )
-            try:
-                played = await self._client.play_station(
-                    station.id if station else media_id,
-                    station.name if station else "",
-                )
-            except AirMusicConnectionError as err:
-                raise HomeAssistantError(f"Radio did not respond: {err}") from err
-            if not played:
-                raise HomeAssistantError(f"The radio refused to play {media_id}")
-            if (station.id if station else media_id).startswith(FM_PREFIX):
-                self.coordinator.current_source_id = FM_MENU_ID
+            await self._play_station(
+                station.id if station else media_id,
+                station.name if station else "",
+            )
         elif media_id.startswith(("http://", "https://")):
             url = async_process_play_media_url(self.hass, media_id)
             try:

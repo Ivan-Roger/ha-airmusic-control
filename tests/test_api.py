@@ -107,3 +107,21 @@ async def test_fm_presets(radio):
     assert (preset.id, preset.name) == ("fm:1", "FM 88.40 MHz")
     assert await radio.client.play_station(preset.id, preset.name)
     assert radio.log[-2:] == ["/gochild?id=5", "/GotoFMfav?fav=1"]
+
+
+async def test_dab_station_enters_dab_mode_first(radio):
+    assert await radio.client.play_station("137_3")
+    assert radio.log == ["/gochild?id=91", "/play_stn?id=137_3"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "source"),
+    [
+        ({"cur_play_mx_id": "5486", "title": "Nova"}, "52"),
+        ({"title": "FIP", "Signal": "3"}, "91"),
+        ({"file_time": "00:06:25"}, "191"),
+        ({"sid": "6"}, None),
+    ],
+)
+def test_source_from_playinfo(raw, source):
+    assert api.playinfo_source(api.PlayInfo(raw=raw)) == source

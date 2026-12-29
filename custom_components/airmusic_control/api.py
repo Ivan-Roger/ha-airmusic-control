@@ -70,6 +70,11 @@ SID_STATES = {
 
 # Main-menu entries that are not audio sources.
 NON_SOURCE_MENUS = {"information center", "configuration", "setup", "settings"}
+# Podcast and Local Radio only open a menu: the audio doesn't change.
+BROWSE_MENU_IDS = {"87", "191"}
+IR_MENU_ID = "52"
+DAB_MENU_ID = "91"
+PODCAST_MENU_ID = "191"
 
 DAB_MENU_PREFIX = "dab"
 DAB_FAVORITES_MENU_ID = "137"
@@ -208,6 +213,31 @@ def parse_menu(text: str | None) -> list[MenuItem]:
             )
         )
     return items
+
+
+def station_source(station_id: str) -> str | None:
+    """Menu id of the source a station id belongs to."""
+    if station_id.startswith(IR_PREFIX):
+        return IR_MENU_ID
+    if station_id.startswith(FM_PREFIX):
+        return FM_MENU_ID
+    if station_id.startswith((f"{DAB_MENU_ID}_", f"{DAB_FAVORITES_MENU_ID}_")):
+        return DAB_MENU_ID
+    return None
+
+
+def playinfo_source(info: PlayInfo) -> str | None:
+    """Menu id of the current source, when /playinfo gives it away.
+
+    FM, AUX and Bluetooth reply with bare status, so they can't be detected.
+    """
+    if info.raw.get("cur_play_mx_id"):
+        return IR_MENU_ID
+    if "file_time" in info.raw:
+        return PODCAST_MENU_ID
+    if "Signal" in info.raw and info.raw.get("title"):
+        return DAB_MENU_ID
+    return None
 
 
 class _Gate:
@@ -402,6 +432,7 @@ class AirMusicClient:
             i
             for i in await self.list_menu(1)
             if i.id and i.name and i.name.lower() not in NON_SOURCE_MENUS
+            and i.id not in BROWSE_MENU_IDS
         ]
 
     async def list_stations(self, menu_id: str) -> list[MenuItem]:
@@ -445,6 +476,9 @@ class AirMusicClient:
             await self.go_child(FM_MENU_ID)
             path = f"/GotoFMfav?fav={quote(station_id.removeprefix(FM_PREFIX))}"
         else:
+            # Without entering DAB mode first, the station may stay buffering.
+            if station_source(station_id) == DAB_MENU_ID:
+                await self.go_child(DAB_MENU_ID)
             path = f"/play_stn?id={quote(station_id)}"
         # The reply has two root elements, so it isn't parsed as XML.
         return "OK" in await self.get(path)

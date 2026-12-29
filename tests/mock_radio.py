@@ -9,7 +9,9 @@ MENU = """<menu><item_total>4</item_total><item_return>4</item_return>
 <item><id>52</id><status>content</status><name>Internet Radio</name></item>
 <item><id>47</id><status>content</status><name>AUX</name></item>
 <item><id>3</id><status>content</status><name>Information Center</name></item>
-<item><id>104</id><status>content</status><name>Bluetooth</name></item></menu>"""
+<item><id>104</id><status>content</status><name>Bluetooth</name></item>
+<item><id>191</id><status>content</status><name>Podcast</name></item>
+<item><id>87</id><status>content</status><name>Local Radio</name></item></menu>"""
 
 FM = """<menu><item><id>1</id><status>file</status><Freq>88.40</Freq></item>
 <item><id>2</id><status>emptyfile</status></item></menu>"""

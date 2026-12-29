@@ -18,6 +18,7 @@ and enter the radio's IP.
 - On/off, volume set/step/mute (deterministic: uses `setvol`, not toggle keys), play/pause, next/previous
 - **Source** = the radio's own top-level modes (Internet Radio, Local Radio, DAB, FM, AUX, Bluetooth, Spotify…),
   read from the radio's menu — so it is not limited to internet radio
+- Selecting *Internet Radio* or *DAB* plays the last station, or the first favourite
 - Internet radio favourites, FM presets, DAB favourites and DAB stations in the media browser, playable as
   `media_content_type: channel`
 - Play any URL / media-source item via the radio's DLNA renderer (falls back to `/LocalPlay`);
@@ -39,12 +40,12 @@ Polling interval and request gap are also adjustable.
 ## Known limitations / needs hardware validation
 - Measured on an FS2260 radio: each request takes about 1.5 s (sometimes 3.5 s), one at a time.
   That is the floor for how fast the radio reacts.
-- `/init` is never called: it changes the radio's language. The source shown is the last one
-  selected from Home Assistant.
+- `/init` is never called: it changes the radio's language. Internet radio, DAB and podcasts are
+  recognised from `/playinfo`; for other sources the last one selected from Home Assistant is shown.
 - Power is a toggle key. On FS2260 firmware `sid 7` means either standby or on-but-silent, with
   identical replies; the integration tells them apart by response time (about 1.9 s in standby,
   0.8 s on). This is a heuristic: a slow network or different firmware can fool it.
-- Switching mode uses `/gochild?id=<menu id>`; what plays afterwards is up to the radio.
+- Podcast and Local Radio aren't offered as sources: selecting them doesn't change the audio.
 - The API is undocumented; `artist`, `song` and artwork fields were not seen on the FS2260. Enable debug logging for `custom_components.airmusic_control` and
   share `/playinfo` output from your IR200 to refine.
 
@@ -58,21 +59,21 @@ Polling interval and request gap are also adjustable.
 - [ ] Play/pause and next/previous on real hardware.
 
 ### Source selection
-- [ ] *Internet Radio* only opens the radio's menu (`/gochild?id=52`). Play the last or first
-  favourite instead.
-- [ ] *Podcast* and *Radio locale* are listed as sources but are probably just menus (untested).
-  Move them to the media browser.
-- [ ] Update the source when a station is played from the media browser.
-- [ ] Follow source changes made on the radio or in the app, as far as `/playinfo` allows.
-- [ ] Check that *DAB* starts playing when selected (it stayed silent in one test).
+- [ ] Check it from Home Assistant (verified with the client and stand-ins for Home Assistant).
+- [ ] Detect FM, AUX and Bluetooth when selected on the radio or in the app; `/playinfo` doesn't
+  name them (`/init` does, see below).
 
 ### To add
 - [ ] FM tuning, seek and auto-scan (`/SetFMFreq?freqhigh=103&freqlow=45`,
   `/SetFMManualsearch?direction=forword|backword`, `/SetFMAutosearch`).
 - [ ] Show the FM frequency and broadcast text while on FM (`/GetFMStatus`).
-- [ ] Podcasts: favourites and history (`/PodcastFav`, `/PodcastHistory`), playback (`/PlayPodcast`).
-- [ ] Podcast controls and progress: `/PlayOP?cmd=PlayPause|Forward30|Backward15`; `/playinfo`
-  has `playtime_left` (seems to be elapsed time) and `file_time`.
+- [ ] Podcasts: favourite and recently played shows (`/PodcastFav`, `/PodcastHistory`; both list
+  shows, not episodes).
+- [ ] Podcast playback (`/PlayPodcast?podid&podname&epsoid&epsoname&from=`). Episode lists don't
+  come from the radio; the app probably gets them from airable (not verified).
+- [ ] Podcast controls: `/PlayOP?cmd=PlayPause|Forward30|Backward15`, `/PlayOP?seek=<seconds>`.
+- [ ] Podcast progress: in `/playinfo`, `playtime_left` is actually the elapsed time and
+  `file_time` the duration. Ignore both while buffering (`sid 1`), when they are wrong.
 - [ ] Save and delete favourites (`/SaveGlobeIR`, `/AddPodcastFav`, `/delfav?item=1&mode=191`).
 - [ ] Browse all internet radios, not just favourites. The app probably gets the list from the
   airable portal (not verified; this traffic does not go through the proxy).

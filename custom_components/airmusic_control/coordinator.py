@@ -14,13 +14,18 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import (
     DAB_FAVORITES_MENU_ID,
+    DAB_MENU_ID,
     DAB_MENU_PREFIX,
     FM_MENU_ID,
     IR_FAVORITES_MENU_ID,
+    IR_MENU_ID,
+    IR_PREFIX,
     AirMusicClient,
     AirMusicConnectionError,
     MenuItem,
     PlayInfo,
+    playinfo_source,
+    station_source,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +61,8 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
         self.sources: list[MenuItem] = []
         self.stations: list[MenuItem] = []
         self.current_source_id: str | None = None
+        # Source menu id -> id of the last station played there.
+        self.last_stations: dict[str, str] = {}
         self._menus_loaded = False
         self._menus_tried = 0.0
         self._failures = 0
@@ -100,6 +107,37 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
         except AirMusicConnectionError as err:
             _LOGGER.debug("Could not refresh stations: %s", err)
 
+    # -- sources ------------------------------------------------------------
+
+    def remember_station(self, station_id: str) -> None:
+        if source := station_source(station_id):
+            self.current_source_id = source
+            self.last_stations[source] = station_id
+
+    def station_for(self, source_id: str) -> MenuItem | None:
+        """What to play on selecting a source: last played, else a favourite."""
+        candidates = [s for s in self.stations if station_source(s.id) == source_id]
+        last = self.last_stations.get(source_id)
+        match = next((s for s in candidates if s.id == last), None)
+        # DAB favourites are listed before the other DAB stations.
+        return match or next(iter(candidates), None)
+
+    def _track_source(self, info: PlayInfo) -> None:
+        """Follow changes made on the radio or in the phone app."""
+        source = playinfo_source(info)
+        if source is None:
+            return
+        self.current_source_id = source
+        if source == IR_MENU_ID:
+            self.last_stations[source] = IR_PREFIX + info.raw["cur_play_mx_id"]
+        elif source == DAB_MENU_ID:
+            for station in self.stations:
+                if (
+                    station.id.startswith(f"{DAB_MENU_ID}_")
+                    and station.name.strip() == info.raw["title"].strip()
+                ):
+                    self.last_stations[source] = station.id
+
     # -- polling ------------------------------------------------------------
 
     async def _async_update_data(self) -> PlayInfo:
@@ -123,6 +161,8 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
             # power state but accept metadata.
             info = replace(info, powered=self.data.powered, state=self.data.state) \
                 if info.powered != self.data.powered else info
+        elif info.powered:
+            self._track_source(info)
 
         if info.powered and not self._menus_loaded and (
             time.monotonic() - self._menus_tried > MENU_RETRY_SECONDS
