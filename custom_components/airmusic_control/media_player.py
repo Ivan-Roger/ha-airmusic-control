@@ -49,6 +49,8 @@ _LOGGER = logging.getLogger(__name__)
 PARALLEL_UPDATES = 0
 
 FOLDER_PREFIX = "source:"
+# Keys of the last_stations attribute. Menu ids are used internally.
+SOURCE_KEYS = {IR_MENU_ID: "internet_radio", FM_MENU_ID: "fm", DAB_MENU_ID: "dab"}
 # Sources with stations, in browsing order; titles used if the menu is unknown.
 FOLDER_TITLES = {IR_MENU_ID: "Internet Radio", FM_MENU_ID: "FM", DAB_MENU_ID: "DAB"}
 
@@ -117,7 +119,11 @@ class AirMusicPlayer(
         if (last := await self.async_get_last_state()) is None:
             return
         self.coordinator.last_stations = {
-            **last.attributes.get("last_stations", {}),
+            **{
+                source_id: station
+                for source_id, key in SOURCE_KEYS.items()
+                if (station := last.attributes.get("last_stations", {}).get(key))
+            },
             **self.coordinator.last_stations,
         }
         self.coordinator.last_podcast = (
@@ -166,7 +172,12 @@ class AirMusicPlayer(
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        attributes = {"last_stations": dict(self.coordinator.last_stations)}
+        attributes = {
+            "last_stations": {
+                SOURCE_KEYS[source_id]: station
+                for source_id, station in self.coordinator.last_stations.items()
+            }
+        }
         if self.coordinator.last_podcast:
             # Playable with media_content_id, to resume the episode.
             attributes["last_podcast"] = self.coordinator.last_podcast
