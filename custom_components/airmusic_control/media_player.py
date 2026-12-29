@@ -26,6 +26,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import AirMusicConfigEntry
 from .api import (
+    FM_MENU_ID,
+    FM_PREFIX,
     KEY_NEXT,
     KEY_PLAY_PAUSE,
     KEY_POWER,
@@ -284,7 +286,7 @@ class AirMusicPlayer(
         await self._ensure_on()
 
         if media_type == MediaType.CHANNEL:
-            # media_id: a station id ("91_1", "ir:54865845") or its name
+            # media_id: a station id ("91_1", "ir:54865845", "fm:2") or its name
             station = next(
                 (s for s in self.coordinator.stations if media_id in (s.id, s.name)), None
             )
@@ -297,6 +299,8 @@ class AirMusicPlayer(
                 raise HomeAssistantError(f"Radio did not respond: {err}") from err
             if not played:
                 raise HomeAssistantError(f"The radio refused to play {media_id}")
+            if (station.id if station else media_id).startswith(FM_PREFIX):
+                self.coordinator.current_source_id = FM_MENU_ID
         elif media_id.startswith(("http://", "https://")):
             url = async_process_play_media_url(self.hass, media_id)
             try:

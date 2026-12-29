@@ -11,6 +11,9 @@ MENU = """<menu><item_total>4</item_total><item_return>4</item_return>
 <item><id>3</id><status>content</status><name>Information Center</name></item>
 <item><id>104</id><status>content</status><name>Bluetooth</name></item></menu>"""
 
+FM = """<menu><item><id>1</id><status>file</status><Freq>88.40</Freq></item>
+<item><id>2</id><status>emptyfile</status></item></menu>"""
+
 DAB = """<menu><item_total>1</item_total><item_return>1</item_return>
 <item><id>91_1</id><status>file</status><name>Jazz &amp; Blues</name></item></menu>"""
 
@@ -37,6 +40,8 @@ class MockRadio:
             "/gochild": self.gochild,
             "/play_stn": self.ok,
             "/PlayGlobeIR": self.ok,
+            "/GetFMFAVlist": self.fm_presets,
+            "/GotoFMfav": self.ok,
             "/getdlnaname": self.name,
             "/GetSystemInfo": self.sysinfo,
         }.items():
@@ -86,6 +91,10 @@ class MockRadio:
     async def gochild(self, request):
         await self._note(request)
         return web.Response(text=f"<result><id>{request.query['id']}</id></result>")
+
+    async def fm_presets(self, request):
+        await self._note(request)
+        return web.Response(text=FM)
 
     async def ok(self, request):
         await self._note(request)

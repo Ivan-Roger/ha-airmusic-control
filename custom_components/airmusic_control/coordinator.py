@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .api import (
     DAB_FAVORITES_MENU_ID,
     DAB_MENU_PREFIX,
+    FM_MENU_ID,
     IR_FAVORITES_MENU_ID,
     AirMusicClient,
     AirMusicConnectionError,
@@ -80,8 +81,10 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
             self._menus_loaded = True
 
     async def _list_stations(self, sources: list[MenuItem]) -> list[MenuItem]:
-        """Internet radio favourites, DAB favourites, then all DAB stations."""
+        """Internet radio favourites, FM presets, DAB favourites, all DAB stations."""
         stations = await self.client.list_stations(IR_FAVORITES_MENU_ID)
+        if any(source.id == FM_MENU_ID for source in sources):
+            stations += await self.client.list_fm_presets()
         for source in sources:
             if source.name.lower().startswith(DAB_MENU_PREFIX):
                 favorites = await self.client.list_stations(DAB_FAVORITES_MENU_ID)

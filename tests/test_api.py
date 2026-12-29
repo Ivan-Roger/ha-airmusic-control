@@ -100,3 +100,10 @@ async def test_internet_favourites(radio):
     assert (fav.id, fav.name) == ("ir:5486", "France Inter")
     assert await radio.client.play_station(fav.id, fav.name)
     assert radio.log[-1] == "/PlayGlobeIR?sid=5486&name=France%20Inter&from=F"
+
+
+async def test_fm_presets(radio):
+    (preset,) = await radio.client.list_fm_presets()
+    assert (preset.id, preset.name) == ("fm:1", "FM 88.40 MHz")
+    assert await radio.client.play_station(preset.id, preset.name)
+    assert radio.log[-2:] == ["/gochild?id=5", "/GotoFMfav?fav=1"]

@@ -76,6 +76,9 @@ DAB_FAVORITES_MENU_ID = "137"
 IR_FAVORITES_MENU_ID = "75"
 # Our own id prefix for internet radio favourites, which have no menu id.
 IR_PREFIX = "ir:"
+FM_MENU_ID = "5"
+# Our own id prefix for FM presets (preset numbers, not menu ids).
+FM_PREFIX = "fm:"
 
 # FS2260 firmware reports sid 7 both in standby and when on but silent, with
 # identical replies. Only the speed differs: about 1.9 s in standby and 0.8 s
@@ -101,6 +104,7 @@ class MenuItem:
     name: str
     status: str = ""
     rad_id: str = ""  # set for internet radio favourites only
+    freq: str = ""  # set for FM presets only
 
     @property
     def is_empty(self) -> bool:
@@ -200,6 +204,7 @@ def parse_menu(text: str | None) -> list[MenuItem]:
                 name=(item.findtext("name") or "").strip(),
                 status=(item.findtext("status") or "").strip(),
                 rad_id=(item.findtext("rad_id") or "").strip(),
+                freq=(item.findtext("Freq") or "").strip(),
             )
         )
     return items
@@ -407,6 +412,15 @@ class AirMusicClient:
                 item.id = IR_PREFIX + item.rad_id
         return [i for i in items if i.id and i.status == "file" and i.name]
 
+    async def list_fm_presets(self) -> list[MenuItem]:
+        """Saved FM presets (ids like "fm:2"), named after their frequency."""
+        text = await self.get("/GetFMFAVlist", priority=PRIO_BACKGROUND)
+        return [
+            MenuItem(id=f"{FM_PREFIX}{i.id}", name=f"FM {i.freq} MHz", freq=i.freq)
+            for i in parse_menu(text)
+            if i.id and i.freq and i.status == "file"
+        ]
+
     # -- commands -----------------------------------------------------------
 
     async def send_key(self, key: int) -> bool:
@@ -422,10 +436,14 @@ class AirMusicClient:
         await self.get("/back")
 
     async def play_station(self, station_id: str, name: str = "") -> bool:
-        """Play an id from list_stations()."""
+        """Play an id from list_stations() or list_fm_presets()."""
         if station_id.startswith(IR_PREFIX):
             rad_id = quote(station_id.removeprefix(IR_PREFIX))
             path = f"/PlayGlobeIR?sid={rad_id}&name={quote(name)}&from=F"
+        elif station_id.startswith(FM_PREFIX):
+            # Like the app, enter FM mode before picking the preset.
+            await self.go_child(FM_MENU_ID)
+            path = f"/GotoFMfav?fav={quote(station_id.removeprefix(FM_PREFIX))}"
         else:
             path = f"/play_stn?id={quote(station_id)}"
         # The reply has two root elements, so it isn't parsed as XML.

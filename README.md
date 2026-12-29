@@ -18,7 +18,7 @@ and enter the radio's IP.
 - On/off, volume set/step/mute (deterministic: uses `setvol`, not toggle keys), play/pause, next/previous
 - **Source** = the radio's own top-level modes (Internet Radio, Local Radio, DAB, FM, AUX, Bluetooth, Spotify…),
   read from the radio's menu — so it is not limited to internet radio
-- Internet radio favourites, DAB favourites and DAB stations in the media browser, playable as
+- Internet radio favourites, FM presets, DAB favourites and DAB stations in the media browser, playable as
   `media_content_type: channel`
 - Play any URL / media-source item via the radio's DLNA renderer (falls back to `/LocalPlay`);
   not verified on real hardware, see [Roadmap](#roadmap)
@@ -51,10 +51,10 @@ Polling interval and request gap are also adjustable.
 ## Roadmap
 
 ### To verify
-- [ ] Run the integration inside Home Assistant (setup, options, all controls). It never has been.
+- [ ] Check setup, options and all controls in Home Assistant (it loads and shows the player).
 - [ ] Play a URL or media source, including text-to-speech. The DLNA port (52525) was closed on the
   test radio, and the `/LocalPlay` fallback is untested.
-- [ ] Artwork. Its port (8080) was closed too, so it probably won't show.
+- [ ] FM presets from Home Assistant (verified with the client only).
 - [ ] Play/pause and next/previous on real hardware.
 
 ### Source selection
@@ -67,10 +67,19 @@ Polling interval and request gap are also adjustable.
 - [ ] Check that *DAB* starts playing when selected (it stayed silent in one test).
 
 ### To add
-- [ ] FM presets. The app lists them (`/GetFMFAVlist`); how it plays one is unknown and needs a capture.
-- [ ] FM tuning, seek and station name (`/GetFMStatus`, `/SetFMManualsearch`).
-- [ ] Podcasts: favourites, history and playback (`/PodcastFav`, `/PodcastHistory`, `/PlayPodcast`).
-- [ ] Browse internet radio and local radio, not just favourites.
+- [ ] FM tuning, seek and auto-scan (`/SetFMFreq?freqhigh=103&freqlow=45`,
+  `/SetFMManualsearch?direction=forword|backword`, `/SetFMAutosearch`).
+- [ ] Show the FM frequency and broadcast text while on FM (`/GetFMStatus`).
+- [ ] Podcasts: favourites and history (`/PodcastFav`, `/PodcastHistory`), playback (`/PlayPodcast`).
+- [ ] Podcast controls and progress: `/PlayOP?cmd=PlayPause|Forward30|Backward15`; `/playinfo`
+  has `playtime_left` (seems to be elapsed time) and `file_time`.
+- [ ] Save and delete favourites (`/SaveGlobeIR`, `/AddPodcastFav`, `/delfav?item=1&mode=191`).
+- [ ] Browse all internet radios, not just favourites. The app probably gets the list from the
+  airable portal (not verified; this traffic does not go through the proxy).
+- [ ] Browse local radio.
+- [ ] Current source and station from `/init` (`mx_cur_play_menu`, `mx_cur_play_name`). Needs a
+  language option, because `/init?language=` changes the radio's language.
+- [ ] Artwork. The radio offers none, so it needs an online lookup (station logos, song covers).
 - [ ] Sleep timer (remote key 12, untested).
 - [ ] Folders in the media browser instead of one flat list.
 
