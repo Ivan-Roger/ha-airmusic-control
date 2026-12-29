@@ -1,0 +1,25 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to an AirMusic radio",
+        "description": "Enter the IP address of the radio. A fixed IP / DHCP reservation is recommended.",
+        "data": { "host": "IP address", "name": "Name (optional)" }
+      }
+    },
+    "error": { "cannot_connect": "Could not reach the radio's AirMusic API on port 80." },
+    "abort": { "already_configured": "This radio is already configured." }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "AirMusic options",
+        "data": {
+          "max_volume": "Maximum volume step of the radio (typically 15 or 30)",
+          "scan_interval": "Polling interval (seconds)",
+          "request_gap": "Pause between requests to the radio (seconds)"
+        }
+      }
+    }
+  }
+}

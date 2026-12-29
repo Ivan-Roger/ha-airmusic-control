@@ -1,0 +1,138 @@
+"""Data coordinator: one cheap /playinfo poll, optimistic command updates."""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import replace
+from datetime import timedelta
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .api import (
+    DAB_FAVORITES_MENU_ID,
+    DAB_MENU_PREFIX,
+    IR_FAVORITES_MENU_ID,
+    AirMusicClient,
+    AirMusicConnectionError,
+    MenuItem,
+    PlayInfo,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+MENU_RETRY_SECONDS = 60
+# Failures tolerated before the entity turns unavailable (radio's web server
+# occasionally drops a request while busy).
+MAX_SOFT_FAILURES = 2
+
+
+class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
+    """Polls /playinfo and caches the (rarely changing) menus."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        client: AirMusicClient,
+        scan_interval: int,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"AirMusic {client.host}",
+            update_interval=timedelta(seconds=scan_interval),
+            # Post-command refresh: quick, but collapse bursts (volume sliders).
+            request_refresh_debouncer=Debouncer(
+                hass, _LOGGER, cooldown=0.6, immediate=False
+            ),
+        )
+        self.client = client
+        self.sources: list[MenuItem] = []
+        self.stations: list[MenuItem] = []
+        self.current_source_id: str | None = None
+        self._menus_loaded = False
+        self._menus_tried = 0.0
+        self._failures = 0
+        # Monotonic time until which a poll must not overwrite optimistic state.
+        self._hold_until = 0.0
+        # Bumped on every command; polls started before it are stale.
+        self._generation = 0
+
+    # -- menus --------------------------------------------------------------
+
+    async def async_load_menus(self) -> None:
+        """(Re)load sources and favourites. Safe to call repeatedly."""
+        self._menus_tried = time.monotonic()
+        try:
+            sources = await self.client.list_sources()
+            stations = await self._list_stations(sources)
+        except AirMusicConnectionError as err:
+            _LOGGER.debug("Could not load radio menus: %s", err)
+            return
+        if sources:
+            self.sources = sources
+            self.stations = stations
+            self._menus_loaded = True
+
+    async def _list_stations(self, sources: list[MenuItem]) -> list[MenuItem]:
+        """Internet radio favourites, DAB favourites, then all DAB stations."""
+        stations = await self.client.list_stations(IR_FAVORITES_MENU_ID)
+        for source in sources:
+            if source.name.lower().startswith(DAB_MENU_PREFIX):
+                favorites = await self.client.list_stations(DAB_FAVORITES_MENU_ID)
+                for item in favorites:
+                    item.name = f"{item.name} (DAB favourite)"
+                stations += favorites + await self.client.list_stations(source.id)
+        return stations
+
+    async def async_refresh_stations(self) -> None:
+        """Pick up favourites changed on the radio or in the phone app."""
+        try:
+            self.stations = await self._list_stations(self.sources)
+        except AirMusicConnectionError as err:
+            _LOGGER.debug("Could not refresh stations: %s", err)
+
+    # -- polling ------------------------------------------------------------
+
+    async def _async_update_data(self) -> PlayInfo:
+        # A user command is waiting for the radio: don't queue ahead of it.
+        if self.data is not None and self.client.has_pending_commands():
+            return self.data
+        generation = self._generation
+        try:
+            info = await self.client.get_playinfo()
+        except AirMusicConnectionError as err:
+            self._failures += 1
+            if self.data is not None and self._failures <= MAX_SOFT_FAILURES:
+                return self.data
+            raise UpdateFailed(str(err)) from err
+        self._failures = 0
+        if generation != self._generation and self.data is not None:
+            return self.data
+
+        if time.monotonic() < self._hold_until and self.data is not None:
+            # Radio hasn't caught up with a command yet; keep optimistic
+            # power state but accept metadata.
+            info = replace(info, powered=self.data.powered, state=self.data.state) \
+                if info.powered != self.data.powered else info
+
+        if info.powered and not self._menus_loaded and (
+            time.monotonic() - self._menus_tried > MENU_RETRY_SECONDS
+        ):
+            await self.async_load_menus()
+        return info
+
+    # -- optimistic updates ---------------------------------------------------
+
+    def apply(self, hold: float = 2.0, **changes) -> None:
+        """Push an optimistic state change and verify shortly afterwards."""
+        if self.data is None:
+            return
+        self._hold_until = time.monotonic() + hold
+        self._generation += 1
+        self.async_set_updated_data(replace(self.data, **changes))

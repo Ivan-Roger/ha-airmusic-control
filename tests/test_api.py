@@ -1,0 +1,102 @@
+"""Client tests against the mock radio (no Home Assistant needed)."""
+
+import asyncio
+import importlib.util
+import pathlib
+import sys
+
+import pytest
+from aiohttp.test_utils import TestServer
+
+ROOT = pathlib.Path(__file__).parent
+# Import api.py standalone, bypassing the package __init__ (needs Home Assistant).
+spec = importlib.util.spec_from_file_location(
+    "airmusic_api", ROOT.parent / "custom_components/airmusic_control/api.py"
+)
+api = importlib.util.module_from_spec(spec)
+sys.modules["airmusic_api"] = api
+spec.loader.exec_module(api)
+sys.path.insert(0, str(ROOT))
+from mock_radio import MockRadio  # noqa: E402
+
+
+@pytest.fixture
+async def radio():
+    mock = MockRadio()
+    server = TestServer(mock.app)
+    await server.start_server()
+    client = api.AirMusicClient(f"127.0.0.1:{server.port}", min_gap=0.0)
+    client.art_base_url = client.dlna_url = client.base_url
+    mock.client = client
+    yield mock
+    await client.close()
+    await server.close()
+
+
+async def test_playinfo_and_bare_ampersand(radio):
+    info = await radio.client.get_playinfo()
+    assert info.powered and info.state == "playing"
+    assert info.volume == 10 and info.muted is False
+    assert info.station == "Radio & Co" and info.has_logo
+
+
+async def test_off_state(radio):
+    radio.powered = False
+    info = await radio.client.get_playinfo()
+    assert not info.powered and info.state == "off"
+
+
+async def test_menus(radio):
+    assert [s.name for s in await radio.client.list_sources()] == [
+        "DAB/DAB+", "Internet Radio", "AUX", "Bluetooth"]
+    stations = await radio.client.list_stations("91")
+    assert [(s.id, s.name) for s in stations] == [("91_1", "Jazz & Blues")]
+
+
+async def test_commands(radio):
+    assert await radio.client.send_key(api.KEY_POWER)
+    assert not radio.powered
+    await radio.client.set_volume(5, True)
+    assert (radio.vol, radio.mute) == (5, 1)
+    await radio.client.go_child(47)
+    await radio.client.play_station("91_1")
+    await radio.client.play_url("http://x/a.mp3?a=1&b=2")
+
+
+async def test_commands_jump_the_queue(radio):
+    radio.delay = 0.05
+    polls = [asyncio.create_task(radio.client.get_playinfo()) for _ in range(5)]
+    await asyncio.sleep(0.01)
+    await radio.client.send_key(api.KEY_MUTE)
+    await asyncio.gather(*polls)
+    radio.log = [p for p in radio.log if p]
+    # command runs right after the in-flight poll, before the other queued polls
+    assert radio.log.index("/Sendkey?key=8") <= 2
+
+
+async def test_unreachable():
+    client = api.AirMusicClient("127.0.0.1:1", timeout=1)
+    with pytest.raises(api.AirMusicConnectionError):
+        await client.get_playinfo()
+    await client.close()
+
+
+async def test_title_is_station_name(radio):
+    radio.title = "ADO dab+"
+    assert (await radio.client.get_playinfo()).station == "ADO dab+"
+
+
+@pytest.mark.parametrize(("delay", "powered"), [(0.0, True), (0.1, False)])
+async def test_sid_7_power_from_latency(radio, delay, powered):
+    radio.sid, radio.delay = "7", delay
+    radio.client.standby_latency = 0.05
+    info = await radio.client.get_playinfo()
+    assert info.powered is powered
+    assert len(radio.log) == 3
+
+
+async def test_internet_favourites(radio):
+    (fav,) = await radio.client.list_stations("75")
+    assert (fav.id, fav.name) == ("ir:5486", "France Inter")
+    assert await radio.client.play_station(fav.id, fav.name)
+    assert radio.log[-1] == "/PlayGlobeIR?sid=5486&name=France%20Inter&from=F"
