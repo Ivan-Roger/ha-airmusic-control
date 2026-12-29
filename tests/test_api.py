@@ -179,3 +179,11 @@ async def test_dlna_detection(radio):
     assert await radio.client.has_dlna()
     radio.client.dlna_url = "http://127.0.0.1:1"
     assert not await radio.client.has_dlna()
+
+
+def test_station_logos():
+    assert api.logo_url("5486") == "https://api.mediayou.net/logo/radio/5486.png"
+    assert api.logo_url("0") is None and api.logo_url("../x") is None
+    favs = [api.MenuItem(id="ir:5486", name="FIP")]
+    assert api.find_rad_id("fip (DAB favourite)", favs) == "5486"
+    assert api.find_rad_id("FIP Rock", favs) == "" == api.find_rad_id("", favs)

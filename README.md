@@ -30,6 +30,9 @@ and enter the radio's IP.
   A known episode can be played with `media_content_id: "podcast:podid=<id>&epsoid=<id>&podname=<name>"`
 - With *Radio language* set, the last podcast episode is kept in the `last_podcast` attribute;
   pass it as `media_content_id` to resume it
+- Station logos for internet radio, and for DAB stations named like one of your internet
+  favourites. They are downloaded from mediayou.net (the official app's portal), which therefore
+  sees the station's id; turn off with the *station logos* option
 - Now-playing station / artist / title and artwork when the radio provides them (artwork unverified)
 
 ## Why it is more responsive
@@ -85,7 +88,8 @@ Polling interval and request gap are also adjustable.
 - [ ] Browse all internet radios, not just favourites. The app probably gets the list from the
   airable portal (not verified; this traffic does not go through the proxy).
 - [ ] Browse local radio.
-- [ ] Artwork. The radio offers none, so it needs an online lookup (station logos, song covers).
+- [ ] Artwork beyond station logos: podcasts, FM and song covers.
+- [ ] Check station logos in Home Assistant (verified with stand-ins).
 - [ ] Sleep timer (remote key 12, untested).
 
 ## Development

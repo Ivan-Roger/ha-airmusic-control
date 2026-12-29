@@ -16,11 +16,13 @@ from .const import (
     CONF_MAX_VOLUME,
     CONF_MIN_GAP,
     CONF_SCAN_INTERVAL,
+    CONF_STATION_LOGOS,
     DEFAULT_LANGUAGE,
     DEFAULT_MAX_VOLUME,
     DEFAULT_MIN_GAP,
     DEFAULT_NAME,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_STATION_LOGOS,
     DOMAIN,
     LANGUAGES,
 )
@@ -86,6 +88,10 @@ class AirMusicOptionsFlow(OptionsFlow):
                 vol.Required(
                     CONF_LANGUAGE, default=o.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
                 ): vol.In(LANGUAGES),
+                vol.Required(
+                    CONF_STATION_LOGOS,
+                    default=o.get(CONF_STATION_LOGOS, DEFAULT_STATION_LOGOS),
+                ): bool,
                 vol.Required(
                     CONF_MAX_VOLUME, default=o.get(CONF_MAX_VOLUME, DEFAULT_MAX_VOLUME)
                 ): vol.All(vol.Coerce(int), vol.Range(min=1, max=100)),

@@ -30,6 +30,7 @@ from .api import (
     DAB_MENU_ID,
     FM_MENU_ID,
     IR_MENU_ID,
+    IR_PREFIX,
     PODCAST_MENU_ID,
     PODCAST_PREFIX,
     KEY_NEXT,
@@ -38,10 +39,19 @@ from .api import (
     KEY_PREVIOUS,
     PRIO_COMMAND,
     AirMusicConnectionError,
+    find_rad_id,
+    logo_url,
     parse_frequency,
     playinfo_source,
+    station_source,
 )
-from .const import CONF_MAX_VOLUME, DEFAULT_MAX_VOLUME, DOMAIN
+from .const import (
+    CONF_MAX_VOLUME,
+    CONF_STATION_LOGOS,
+    DEFAULT_MAX_VOLUME,
+    DEFAULT_STATION_LOGOS,
+    DOMAIN,
+)
 from .coordinator import AirMusicCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -97,6 +107,7 @@ class AirMusicPlayer(
         super().__init__(coordinator)
         self._client = coordinator.client
         self._max_vol = entry.options.get(CONF_MAX_VOLUME, DEFAULT_MAX_VOLUME)
+        self._logos = entry.options.get(CONF_STATION_LOGOS, DEFAULT_STATION_LOGOS)
         self._attr_unique_id = entry.unique_id or entry.entry_id
         connections: set[tuple[str, str]] = set()
         if entry.unique_id and len(entry.unique_id) == 12:
@@ -215,11 +226,35 @@ class AirMusicPlayer(
     def _in_podcast(self) -> bool:
         return bool(self._info) and playinfo_source(self._info) == PODCAST_MENU_ID
 
+    def _logo_for(self, station_id: str, name: str) -> str | None:
+        """Logo of a listed or playing station, when one can be identified."""
+        if not self._logos:
+            return None
+        if station_id.startswith(IR_PREFIX):
+            return logo_url(station_id.removeprefix(IR_PREFIX))
+        # DAB has no logo id of its own: borrow a same-named internet favourite.
+        if station_source(station_id) == DAB_MENU_ID:
+            favourites = self.coordinator.stations.get(IR_MENU_ID, [])
+            return logo_url(find_rad_id(name, favourites))
+        return None
+
+    @property
+    def media_image_url(self) -> str | None:
+        i = self._info
+        if not i or not i.powered:
+            return None
+        source = playinfo_source(i)
+        if source == IR_MENU_ID:
+            return self._logo_for(IR_PREFIX + i.raw["cur_play_mx_id"], "")
+        if source == DAB_MENU_ID:
+            return self._logo_for(f"{DAB_MENU_ID}_", i.raw["title"])
+        return None
+
     @property
     def media_image_hash(self) -> str | None:
         i = self._info
         if not i or not (i.has_album_art or i.has_logo):
-            return None
+            return super().media_image_hash  # from media_image_url
         key = f"{i.has_album_art}|{i.station}|{i.artist}|{i.song}"
         return hashlib.sha256(key.encode()).hexdigest()[:16]
 
@@ -229,7 +264,7 @@ class AirMusicPlayer(
             return None, None
         kind = "album" if i.has_album_art else "logo" if i.has_logo else None
         if kind is None:
-            return None, None
+            return await super().async_get_media_image()
         result = await self._client.get_image(kind)
         return result if result else (None, None)
 
@@ -473,6 +508,7 @@ class AirMusicPlayer(
                     media_content_type=MediaType.CHANNEL,
                     can_play=True,
                     can_expand=False,
+                    thumbnail=self._logo_for(s.id, s.name),
                 )
                 for s in self.coordinator.stations.get(source_id, [])
             ]

@@ -281,6 +281,26 @@ def init_source(data: dict[str, str]) -> str | None:
     }.get(menu, menu) or None
 
 
+def logo_url(rad_id: str) -> str | None:
+    """Public station logo on the portal the phone app uses (no credentials)."""
+    if not rad_id.isdigit() or rad_id == "0":
+        return None
+    return f"https://api.mediayou.net/logo/radio/{rad_id}.png"
+
+
+def find_rad_id(name: str, favourites: list[MenuItem]) -> str:
+    """rad_id of the internet favourite named like a station (e.g. on DAB)."""
+    wanted = name.removesuffix(" (DAB favourite)").strip().casefold()
+    return next(
+        (
+            f.id.removeprefix(IR_PREFIX)
+            for f in favourites
+            if wanted and f.name.strip().casefold() == wanted
+        ),
+        "",
+    )
+
+
 def apply_fm_status(info: PlayInfo, fm: dict[str, str]) -> PlayInfo:
     """Add /GetFMStatus to a status: /playinfo says nothing about FM."""
     freq = fm.get("Freq", "")
