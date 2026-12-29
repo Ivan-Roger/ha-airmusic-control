@@ -16,7 +16,7 @@ from .const import (
 )
 from .coordinator import AirMusicCoordinator
 
-PLATFORMS = [Platform.MEDIA_PLAYER]
+PLATFORMS = [Platform.BUTTON, Platform.MEDIA_PLAYER]
 
 type AirMusicConfigEntry = ConfigEntry[AirMusicCoordinator]
 

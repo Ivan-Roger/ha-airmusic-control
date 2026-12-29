@@ -27,6 +27,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from . import AirMusicConfigEntry
 from .api import (
     DAB_MENU_ID,
+    FM_MENU_ID,
     IR_MENU_ID,
     KEY_NEXT,
     KEY_PLAY_PAUSE,
@@ -34,6 +35,7 @@ from .api import (
     KEY_PREVIOUS,
     PRIO_COMMAND,
     AirMusicConnectionError,
+    parse_frequency,
 )
 from .const import CONF_MAX_VOLUME, DEFAULT_MAX_VOLUME, DOMAIN
 from .coordinator import AirMusicCoordinator
@@ -152,7 +154,10 @@ class AirMusicPlayer(
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"last_stations": dict(self.coordinator.last_stations)}
+        attributes = {"last_stations": dict(self.coordinator.last_stations)}
+        if self._info and self._info.powered and self._info.frequency:
+            attributes["fm_frequency"] = float(self._info.frequency)
+        return attributes
 
     @property
     def media_title(self) -> str | None:
@@ -268,13 +273,19 @@ class AirMusicPlayer(
             self.coordinator.apply(hold=2, state="paused")
             await self._confirm()
 
-    async def async_media_next_track(self) -> None:
-        await self._run(self._client.send_key(KEY_NEXT))
+    async def _skip(self, up: bool) -> None:
+        """Next/previous; on FM, search for the next station."""
+        if self._info and self.coordinator.in_fm_mode(self._info):
+            await self._run(self._client.fm_seek(up))
+        else:
+            await self._run(self._client.send_key(KEY_NEXT if up else KEY_PREVIOUS))
         await self._confirm()
 
+    async def async_media_next_track(self) -> None:
+        await self._skip(True)
+
     async def async_media_previous_track(self) -> None:
-        await self._run(self._client.send_key(KEY_PREVIOUS))
-        await self._confirm()
+        await self._skip(False)
 
     async def async_select_source(self, source: str) -> None:
         match = next((s for s in self.coordinator.sources if s.name == source), None)
@@ -313,7 +324,10 @@ class AirMusicPlayer(
             media_type = MediaType.MUSIC
         await self._ensure_on()
 
-        if media_type == MediaType.CHANNEL:
+        if media_type == MediaType.CHANNEL and (mhz := parse_frequency(media_id)):
+            await self._run(self._client.fm_tune(mhz))
+            self.coordinator.current_source_id = FM_MENU_ID
+        elif media_type == MediaType.CHANNEL:
             # media_id: a station id ("91_1", "ir:54865845", "fm:2") or its name
             station = next(
                 (s for s in self.coordinator.stations if media_id in (s.id, s.name)), None

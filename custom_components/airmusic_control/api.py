@@ -22,7 +22,7 @@ import statistics
 import time
 import xml.etree.ElementTree as ET
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 from urllib.parse import quote
 
@@ -75,6 +75,7 @@ BROWSE_MENU_IDS = {"87", "191"}
 IR_MENU_ID = "52"
 DAB_MENU_ID = "91"
 PODCAST_MENU_ID = "191"
+FM_MIN_MHZ, FM_MAX_MHZ = 87.5, 108.0
 
 DAB_MENU_PREFIX = "dab"
 DAB_FAVORITES_MENU_ID = "137"
@@ -130,6 +131,7 @@ class PlayInfo:
     song: str = ""
     has_album_art: bool = False
     has_logo: bool = False
+    frequency: str = ""  # MHz, FM only
     raw: dict[str, str] = field(default_factory=dict)
 
 
@@ -238,6 +240,28 @@ def playinfo_source(info: PlayInfo) -> str | None:
     if "Signal" in info.raw and info.raw.get("title"):
         return DAB_MENU_ID
     return None
+
+
+def parse_frequency(text: str) -> float | None:
+    """A frequency such as "101.1" or "101.1 MHz"; None for anything else."""
+    match = re.fullmatch(r"\s*(\d{2,3}\.\d{1,2})\s*(?:mhz)?\s*", text, re.IGNORECASE)
+    if match and FM_MIN_MHZ <= float(match[1]) <= FM_MAX_MHZ:
+        return float(match[1])
+    return None
+
+
+def apply_fm_status(info: PlayInfo, fm: dict[str, str]) -> PlayInfo:
+    """Add /GetFMStatus to a status: /playinfo says nothing about FM."""
+    freq = fm.get("Freq", "")
+    if not freq:
+        return info
+    return replace(
+        info,
+        frequency=freq,
+        station=f"FM {freq} MHz",
+        song=" ".join(fm.get("RDS", "").split()),  # broadcast text
+        state="buffering" if fm.get("Search") == "TRUE" else info.state,
+    )
 
 
 class _Gate:
@@ -452,7 +476,26 @@ class AirMusicClient:
             if i.id and i.freq and i.status == "file"
         ]
 
+    async def get_fm_status(self, *, priority: int = PRIO_POLL) -> dict[str, str]:
+        root = parse_xml(await self.get("/GetFMStatus", priority=priority))
+        return _flat(root) if root is not None else {}
+
     # -- commands -----------------------------------------------------------
+
+    async def fm_tune(self, mhz: float) -> bool:
+        await self.go_child(FM_MENU_ID)
+        high, low = divmod(round(mhz * 100), 100)
+        return self._is_ok(await self.get(f"/SetFMFreq?freqhigh={high}&freqlow={low:02d}"))
+
+    async def fm_seek(self, up: bool) -> bool:
+        """Search for the next station."""
+        direction = "forword" if up else "backword"  # sic
+        return self._is_ok(await self.get(f"/SetFMManualsearch?direction={direction}"))
+
+    async def fm_auto_scan(self) -> bool:
+        """Scan the whole band. This overwrites the FM presets."""
+        await self.go_child(FM_MENU_ID)
+        return self._is_ok(await self.get("/SetFMAutosearch"))
 
     async def send_key(self, key: int) -> bool:
         return self._is_ok(await self.get(f"/Sendkey?key={key}"))

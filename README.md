@@ -23,6 +23,9 @@ and enter the radio's IP.
   `media_content_type: channel`
 - Play any URL / media-source item via the radio's DLNA renderer (falls back to `/LocalPlay`);
   not verified on real hardware, see [Roadmap](#roadmap)
+- FM: next/previous search for the next station; tune with `media_content_type: channel` and a
+  frequency (`101.1`); the frequency and broadcast text are shown (attribute `fm_frequency`)
+- *FM auto-scan* button (replaces the radio's FM presets)
 - Now-playing station / artist / title and artwork when the radio provides them (artwork unverified)
 
 ## Why it is more responsive
@@ -55,7 +58,8 @@ Polling interval and request gap are also adjustable.
 - [ ] Check setup, options and all controls in Home Assistant (it loads and shows the player).
 - [ ] Play a URL or media source, including text-to-speech. The DLNA port (52525) was closed on the
   test radio, and the `/LocalPlay` fallback is untested.
-- [ ] FM presets from Home Assistant (verified with the client only).
+- [ ] FM presets, tuning and seek from Home Assistant (verified with the client only).
+- [ ] FM auto-scan and its button on real hardware (not run: it replaces the saved presets).
 - [ ] Play/pause and next/previous on real hardware.
 
 ### Source selection
@@ -64,9 +68,6 @@ Polling interval and request gap are also adjustable.
   name them (`/init` does, see below).
 
 ### To add
-- [ ] FM tuning, seek and auto-scan (`/SetFMFreq?freqhigh=103&freqlow=45`,
-  `/SetFMManualsearch?direction=forword|backword`, `/SetFMAutosearch`).
-- [ ] Show the FM frequency and broadcast text while on FM (`/GetFMStatus`).
 - [ ] Podcasts: favourite and recently played shows (`/PodcastFav`, `/PodcastHistory`; both list
   shows, not episodes).
 - [ ] Podcast playback (`/PlayPodcast?podid&podname&epsoid&epsoname&from=`). Episode lists don't

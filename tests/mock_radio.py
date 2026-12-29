@@ -44,6 +44,10 @@ class MockRadio:
             "/PlayGlobeIR": self.ok,
             "/GetFMFAVlist": self.fm_presets,
             "/GotoFMfav": self.ok,
+            "/GetFMStatus": self.fm_status,
+            "/SetFMFreq": self.ok,
+            "/SetFMManualsearch": self.ok,
+            "/SetFMAutosearch": self.ok,
             "/getdlnaname": self.name,
             "/GetSystemInfo": self.sysinfo,
         }.items():
@@ -97,6 +101,12 @@ class MockRadio:
     async def fm_presets(self, request):
         await self._note(request)
         return web.Response(text=FM)
+
+    async def fm_status(self, request):
+        await self._note(request)
+        return web.Response(
+            text="<result><RDS> INTER </RDS><Search>FALSE</Search><Freq>101.10</Freq></result>"
+        )
 
     async def ok(self, request):
         await self._note(request)

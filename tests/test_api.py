@@ -125,3 +125,25 @@ async def test_dab_station_enters_dab_mode_first(radio):
 )
 def test_source_from_playinfo(raw, source):
     assert api.playinfo_source(api.PlayInfo(raw=raw)) == source
+
+
+async def test_fm_tune_seek_scan(radio):
+    assert await radio.client.fm_tune(101.1)
+    assert radio.log[-1] == "/SetFMFreq?freqhigh=101&freqlow=10"
+    assert await radio.client.fm_seek(False)
+    assert radio.log[-1] == "/SetFMManualsearch?direction=backword"
+    assert await radio.client.fm_auto_scan()
+    assert radio.log[-2:] == ["/gochild?id=5", "/SetFMAutosearch"]
+
+
+async def test_fm_status(radio):
+    info = api.apply_fm_status(api.PlayInfo(), await radio.client.get_fm_status())
+    assert (info.station, info.song, info.frequency) == ("FM 101.10 MHz", "INTER", "101.10")
+
+
+@pytest.mark.parametrize(
+    ("text", "mhz"),
+    [("101.1", 101.1), ("88.40 MHz", 88.4), ("fm:2", None), ("91_1", None), ("200.0", None)],
+)
+def test_parse_frequency(text, mhz):
+    assert api.parse_frequency(text) == mhz

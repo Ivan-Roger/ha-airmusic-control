@@ -24,6 +24,7 @@ from .api import (
     AirMusicConnectionError,
     MenuItem,
     PlayInfo,
+    apply_fm_status,
     playinfo_source,
     station_source,
 )
@@ -122,6 +123,12 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
         # DAB favourites are listed before the other DAB stations.
         return match or next(iter(candidates), None)
 
+    def in_fm_mode(self, info: PlayInfo) -> bool:
+        # A status naming another source wins over the remembered one.
+        return (
+            self.current_source_id == FM_MENU_ID and playinfo_source(info) is None
+        )
+
     def _track_source(self, info: PlayInfo) -> None:
         """Follow changes made on the radio or in the phone app."""
         source = playinfo_source(info)
@@ -153,6 +160,11 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
                 return self.data
             raise UpdateFailed(str(err)) from err
         self._failures = 0
+        if info.powered and self.in_fm_mode(info):
+            try:
+                info = apply_fm_status(info, await self.client.get_fm_status())
+            except AirMusicConnectionError as err:
+                _LOGGER.debug("Could not read FM status: %s", err)
         if generation != self._generation and self.data is not None:
             return self.data
 
