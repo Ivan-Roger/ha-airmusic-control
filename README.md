@@ -26,6 +26,9 @@ and enter the radio's IP.
 - FM: next/previous search for the next station; tune with `media_content_type: channel` and a
   frequency (`101.1`); the frequency and broadcast text are shown (attribute `fm_frequency`)
 - *FM auto-scan* button (replaces the radio's FM presets)
+- Podcasts: progress and seeking, play/pause, next/previous jump 30 s forward or 15 s back.
+  A known episode can be played with
+  `media_content_id: "podcast:podid=<id>&epsoid=<id>&podname=<name>"`
 - Now-playing station / artist / title and artwork when the radio provides them (artwork unverified)
 
 ## Why it is more responsive
@@ -59,6 +62,7 @@ Polling interval and request gap are also adjustable.
 - [ ] Play a URL or media source, including text-to-speech. The DLNA port (52525) was closed on the
   test radio, and the `/LocalPlay` fallback is untested.
 - [ ] FM presets, tuning and seek from Home Assistant (verified with the client only).
+- [ ] Podcasts from Home Assistant: playback, controls, progress bar (verified with stand-ins).
 - [ ] FM auto-scan and its button on real hardware (not run: it replaces the saved presets).
 - [ ] Play/pause and next/previous on real hardware.
 
@@ -68,13 +72,9 @@ Polling interval and request gap are also adjustable.
   name them (`/init` does, see below).
 
 ### To add
-- [ ] Podcasts: favourite and recently played shows (`/PodcastFav`, `/PodcastHistory`; both list
-  shows, not episodes).
-- [ ] Podcast playback (`/PlayPodcast?podid&podname&epsoid&epsoname&from=`). Episode lists don't
-  come from the radio; the app probably gets them from airable (not verified).
-- [ ] Podcast controls: `/PlayOP?cmd=PlayPause|Forward30|Backward15`, `/PlayOP?seek=<seconds>`.
-- [ ] Podcast progress: in `/playinfo`, `playtime_left` is actually the elapsed time and
-  `file_time` the duration. Ignore both while buffering (`sid 1`), when they are wrong.
+- [ ] List favourite and recent podcast shows in the media browser.
+- [ ] Start any podcast from Home Assistant: the radio has no episode lists. The app probably gets
+  them from airable (not verified).
 - [ ] Save and delete favourites (`/SaveGlobeIR`, `/AddPodcastFav`, `/delfav?item=1&mode=191`).
 - [ ] Browse all internet radios, not just favourites. The app probably gets the list from the
   airable portal (not verified; this traffic does not go through the proxy).

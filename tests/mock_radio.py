@@ -45,6 +45,10 @@ class MockRadio:
             "/GetFMFAVlist": self.fm_presets,
             "/GotoFMfav": self.ok,
             "/GetFMStatus": self.fm_status,
+            "/PodcastFav": self.podcasts,
+            "/PodcastHistory": self.podcasts,
+            "/PlayPodcast": self.ok,
+            "/PlayOP": self.ok,
             "/SetFMFreq": self.ok,
             "/SetFMManualsearch": self.ok,
             "/SetFMAutosearch": self.ok,
@@ -106,6 +110,13 @@ class MockRadio:
         await self._note(request)
         return web.Response(
             text="<result><RDS> INTER </RDS><Search>FALSE</Search><Freq>101.10</Freq></result>"
+        )
+
+    async def podcasts(self, request):
+        await self._note(request)
+        return web.Response(
+            text="<menu><item><id>36</id><name>Affaires</name></item>"
+            "<item><id>0</id><status>emptyfile</status><name>Vide</name></item></menu>"
         )
 
     async def ok(self, request):

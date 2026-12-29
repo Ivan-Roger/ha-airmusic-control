@@ -23,8 +23,9 @@ import time
 import xml.etree.ElementTree as ET
 from collections import deque
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote
 
 import aiohttp
 
@@ -85,6 +86,8 @@ IR_PREFIX = "ir:"
 FM_MENU_ID = "5"
 # Our own id prefix for FM presets (preset numbers, not menu ids).
 FM_PREFIX = "fm:"
+# Our own prefix for a podcast episode: "podcast:podid=..&epsoid=..[&podname=..]"
+PODCAST_PREFIX = "podcast:"
 
 # FS2260 firmware reports sid 7 both in standby and when on but silent, with
 # identical replies. Only the speed differs: about 1.9 s in standby and 0.8 s
@@ -132,6 +135,9 @@ class PlayInfo:
     has_album_art: bool = False
     has_logo: bool = False
     frequency: str = ""  # MHz, FM only
+    position: int | None = None  # seconds, podcasts only
+    duration: int | None = None
+    position_at: datetime | None = None
     raw: dict[str, str] = field(default_factory=dict)
 
 
@@ -171,6 +177,15 @@ def _flat(root: ET.Element) -> dict[str, str]:
     return out
 
 
+def parse_clock(text: str) -> int | None:
+    """Seconds in "HH:MM:SS"."""
+    match = re.fullmatch(r"(\d+):(\d\d):(\d\d)", text.strip())
+    if not match:
+        return None
+    hours, minutes, seconds = map(int, match.groups())
+    return hours * 3600 + minutes * 60 + seconds
+
+
 def parse_playinfo(text: str | None) -> PlayInfo | None:
     """Parse /playinfo. Returns None if the response is unusable."""
     root = parse_xml(text)
@@ -196,6 +211,12 @@ def parse_playinfo(text: str | None) -> PlayInfo | None:
     info.song = data.get("song") or data.get("RDS", "")
     info.has_album_art = "album_img" in data
     info.has_logo = "logo_img" in data
+    # While buffering (and when an episode fails) these values are garbage.
+    if info.state in ("playing", "paused") and "file_time" in data:
+        info.duration = parse_clock(data["file_time"])
+        # Despite its name, playtime_left is the elapsed time.
+        info.position = parse_clock(data.get("playtime_left", ""))
+        info.position_at = datetime.now(timezone.utc)
     return info
 
 
@@ -480,7 +501,34 @@ class AirMusicClient:
         root = parse_xml(await self.get("/GetFMStatus", priority=priority))
         return _flat(root) if root is not None else {}
 
+    async def list_podcasts(self, *, recent: bool) -> list[MenuItem]:
+        """Favourite or recently played shows (not episodes), newest first."""
+        path = "/PodcastHistory" if recent else "/PodcastFav"
+        text = await self.get(f"{path}?start=1&count=50", priority=PRIO_BACKGROUND)
+        return [i for i in parse_menu(text) if i.id not in ("", "0") and i.name]
+
     # -- commands -----------------------------------------------------------
+
+    async def play_podcast(self, episode: str) -> bool:
+        """Play "podcast:podid=..&epsoid=..&podname=..&epsoname=.."."""
+        args = {k: v[0] for k, v in parse_qs(episode.removeprefix(PODCAST_PREFIX)).items()}
+        if not args.get("podid") or not args.get("epsoid"):
+            return False  # without an episode the radio buffers forever
+        query = "&".join(
+            f"{key}={quote(args.get(key, ''), safe='')}"
+            for key in ("podid", "podname", "epsoid", "epsoname")
+        )
+        return self._is_ok(await self.get(f"/PlayPodcast?{query}&from=H"))
+
+    async def podcast_play_pause(self) -> None:
+        await self.get("/PlayOP?cmd=PlayPause")
+
+    async def podcast_skip(self, forward: bool) -> None:
+        """30 s forward or 15 s back."""
+        await self.get(f"/PlayOP?cmd={'Forward30' if forward else 'Backward15'}")
+
+    async def podcast_seek(self, seconds: float) -> None:
+        await self.get(f"/PlayOP?seek={max(0, int(seconds))}")
 
     async def fm_tune(self, mhz: float) -> bool:
         await self.go_child(FM_MENU_ID)

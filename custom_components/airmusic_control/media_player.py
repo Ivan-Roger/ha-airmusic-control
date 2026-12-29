@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from homeassistant.components import media_source
@@ -29,6 +30,8 @@ from .api import (
     DAB_MENU_ID,
     FM_MENU_ID,
     IR_MENU_ID,
+    PODCAST_MENU_ID,
+    PODCAST_PREFIX,
     KEY_NEXT,
     KEY_PLAY_PAUSE,
     KEY_POWER,
@@ -36,6 +39,7 @@ from .api import (
     PRIO_COMMAND,
     AirMusicConnectionError,
     parse_frequency,
+    playinfo_source,
 )
 from .const import CONF_MAX_VOLUME, DEFAULT_MAX_VOLUME, DOMAIN
 from .coordinator import AirMusicCoordinator
@@ -63,6 +67,7 @@ FEATURES = (
     | MediaPlayerEntityFeature.PAUSE
     | MediaPlayerEntityFeature.NEXT_TRACK
     | MediaPlayerEntityFeature.PREVIOUS_TRACK
+    | MediaPlayerEntityFeature.SEEK
     | MediaPlayerEntityFeature.PLAY_MEDIA
     | MediaPlayerEntityFeature.BROWSE_MEDIA
 )
@@ -174,6 +179,22 @@ class AirMusicPlayer(
         return (self._info.station or None) if self._info and self._info.powered else None
 
     @property
+    def media_duration(self) -> int | None:
+        return self._info.duration if self._info and self._info.powered else None
+
+    @property
+    def media_position(self) -> int | None:
+        return self._info.position if self._info and self._info.powered else None
+
+    @property
+    def media_position_updated_at(self) -> datetime | None:
+        return self._info.position_at if self._info and self._info.powered else None
+
+    @property
+    def _in_podcast(self) -> bool:
+        return bool(self._info) and playinfo_source(self._info) == PODCAST_MENU_ID
+
+    @property
     def media_image_hash(self) -> str | None:
         i = self._info
         if not i or not (i.has_album_art or i.has_logo):
@@ -261,21 +282,37 @@ class AirMusicPlayer(
         cur = (self._info.volume if self._info else None) or 0
         await self._set_volume(cur, mute)
 
+    async def _play_pause(self, state: str) -> None:
+        if self._in_podcast:
+            await self._run(self._client.podcast_play_pause())
+        else:
+            await self._run(self._client.send_key(KEY_PLAY_PAUSE))
+        # Restart the progress extrapolation from now.
+        self.coordinator.apply(hold=2, state=state, position_at=datetime.now(timezone.utc))
+        await self._confirm()
+
     async def async_media_play(self) -> None:
         if self._info and self._info.state == "paused":
-            await self._run(self._client.send_key(KEY_PLAY_PAUSE))
-            self.coordinator.apply(hold=2, state="playing")
-            await self._confirm()
+            await self._play_pause("playing")
 
     async def async_media_pause(self) -> None:
         if self._info and self._info.state in ("playing", "buffering"):
-            await self._run(self._client.send_key(KEY_PLAY_PAUSE))
-            self.coordinator.apply(hold=2, state="paused")
-            await self._confirm()
+            await self._play_pause("paused")
+
+    async def async_media_seek(self, position: float) -> None:
+        if not self._in_podcast:
+            raise HomeAssistantError("Only podcasts can be searched through")
+        await self._run(self._client.podcast_seek(position))
+        self.coordinator.apply(
+            hold=3, position=int(position), position_at=datetime.now(timezone.utc)
+        )
+        await self._confirm()
 
     async def _skip(self, up: bool) -> None:
-        """Next/previous; on FM, search for the next station."""
-        if self._info and self.coordinator.in_fm_mode(self._info):
+        """Next/previous; FM searches for a station, podcasts jump in time."""
+        if self._in_podcast:
+            await self._run(self._client.podcast_skip(up))
+        elif self._info and self.coordinator.in_fm_mode(self._info):
             await self._run(self._client.fm_seek(up))
         else:
             await self._run(self._client.send_key(KEY_NEXT if up else KEY_PREVIOUS))
@@ -324,7 +361,14 @@ class AirMusicPlayer(
             media_type = MediaType.MUSIC
         await self._ensure_on()
 
-        if media_type == MediaType.CHANNEL and (mhz := parse_frequency(media_id)):
+        if media_id.startswith(PODCAST_PREFIX):
+            try:
+                played = await self._client.play_podcast(media_id)
+            except AirMusicConnectionError as err:
+                raise HomeAssistantError(f"Radio did not respond: {err}") from err
+            if not played:
+                raise HomeAssistantError("A podcast needs a valid podid and epsoid")
+        elif media_type == MediaType.CHANNEL and (mhz := parse_frequency(media_id)):
             await self._run(self._client.fm_tune(mhz))
             self.coordinator.current_source_id = FM_MENU_ID
         elif media_type == MediaType.CHANNEL:

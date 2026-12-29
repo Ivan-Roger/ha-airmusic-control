@@ -147,3 +147,22 @@ async def test_fm_status(radio):
 )
 def test_parse_frequency(text, mhz):
     assert api.parse_frequency(text) == mhz
+
+
+async def test_podcasts(radio):
+    assert [(s.id, s.name) for s in await radio.client.list_podcasts(recent=True)] == [
+        ("36", "Affaires")]
+    assert not await radio.client.play_podcast("podcast:podid=36")
+    assert await radio.client.play_podcast("podcast:podid=36&epsoid=7&podname=A%20%26%20B")
+    assert radio.log[-1] == "/PlayPodcast?podid=36&podname=A%20%26%20B&epsoid=7&epsoname=&from=H"
+    await radio.client.podcast_seek(61.7)
+    assert radio.log[-1] == "/PlayOP?seek=61"
+
+
+@pytest.mark.parametrize(("sid", "position"), [("6", 1064), ("9", 1064), ("1", None)])
+def test_podcast_progress(sid, position):
+    info = api.parse_playinfo(
+        f"<result><vol>7</vol><sid>{sid}</sid><playtime_left>00:17:44</playtime_left>"
+        "<file_time>00:33:51</file_time></result>")
+    assert info.position == position
+    assert info.duration == (2031 if position else None)

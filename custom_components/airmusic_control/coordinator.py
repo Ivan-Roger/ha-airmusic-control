@@ -24,6 +24,7 @@ from .api import (
     AirMusicConnectionError,
     MenuItem,
     PlayInfo,
+    PODCAST_MENU_ID,
     apply_fm_status,
     playinfo_source,
     station_source,
@@ -65,6 +66,8 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
         # Source menu id -> id of the last station played there.
         self.last_stations: dict[str, str] = {}
         self._menus_loaded = False
+        # Show being played: (episode duration, name)
+        self._podcast: tuple[int, str] | None = None
         self._menus_tried = 0.0
         self._failures = 0
         # Monotonic time until which a poll must not overwrite optimistic state.
@@ -107,6 +110,19 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
             self.stations = await self._list_stations(self.sources)
         except AirMusicConnectionError as err:
             _LOGGER.debug("Could not refresh stations: %s", err)
+
+    async def _podcast_name(self, duration: int) -> str:
+        """/playinfo names nothing; the radio lists the current show first."""
+        if self._podcast and self._podcast[0] == duration:
+            return self._podcast[1]
+        try:
+            shows = await self.client.list_podcasts(recent=True)
+        except AirMusicConnectionError as err:
+            _LOGGER.debug("Could not read podcast history: %s", err)
+            return ""
+        name = shows[0].name if shows else ""
+        self._podcast = (duration, name)
+        return name
 
     # -- sources ------------------------------------------------------------
 
@@ -165,6 +181,8 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
                 info = apply_fm_status(info, await self.client.get_fm_status())
             except AirMusicConnectionError as err:
                 _LOGGER.debug("Could not read FM status: %s", err)
+        if info.duration is not None and playinfo_source(info) == PODCAST_MENU_ID:
+            info = replace(info, station=await self._podcast_name(info.duration))
         if generation != self._generation and self.data is not None:
             return self.data
 
