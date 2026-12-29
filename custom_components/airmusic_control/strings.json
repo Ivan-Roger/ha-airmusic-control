@@ -18,6 +18,7 @@
       "init": {
         "title": "AirMusic options",
         "data": {
+          "radio_language": "Radio language (reads the current source and station; a wrong choice changes the radio's language)",
           "max_volume": "Maximum volume step of the radio (typically 15 or 30)",
           "scan_interval": "Polling interval (seconds)",
           "request_gap": "Pause between requests to the radio (seconds)"

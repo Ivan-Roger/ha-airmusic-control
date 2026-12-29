@@ -120,6 +120,9 @@ class AirMusicPlayer(
             **last.attributes.get("last_stations", {}),
             **self.coordinator.last_stations,
         }
+        self.coordinator.last_podcast = (
+            self.coordinator.last_podcast or last.attributes.get("last_podcast")
+        )
         if self.coordinator.current_source_id:
             return  # already read from the radio
         name = last.attributes.get("source")
@@ -164,6 +167,9 @@ class AirMusicPlayer(
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attributes = {"last_stations": dict(self.coordinator.last_stations)}
+        if self.coordinator.last_podcast:
+            # Playable with media_content_id, to resume the episode.
+            attributes["last_podcast"] = self.coordinator.last_podcast
         if self._info and self._info.powered and self._info.frequency:
             attributes["fm_frequency"] = float(self._info.frequency)
         return attributes

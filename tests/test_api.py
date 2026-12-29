@@ -166,3 +166,10 @@ def test_podcast_progress(sid, position):
         "<file_time>00:33:51</file_time></result>")
     assert info.position == position
     assert info.duration == (2031 if position else None)
+
+
+async def test_init(radio):
+    data = await radio.client.get_init("fr")
+    assert radio.log[-1] == "/init?language=fr"
+    assert api.init_source(data) == "91" and data["mx_cur_play_name"] == "FIP"
+    assert api.init_source({"lang": "fr"}) is None

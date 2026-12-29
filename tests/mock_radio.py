@@ -53,6 +53,7 @@ class MockRadio:
             "/SetFMManualsearch": self.ok,
             "/SetFMAutosearch": self.ok,
             "/getdlnaname": self.name,
+            "/init": self.init,
             "/GetSystemInfo": self.sysinfo,
         }.items():
             self.app.router.add_get(path, handler)
@@ -117,6 +118,13 @@ class MockRadio:
         return web.Response(
             text="<menu><item><id>36</id><name>Affaires</name></item>"
             "<item><id>0</id><status>emptyfile</status><name>Vide</name></item></menu>"
+        )
+
+    async def init(self, request):
+        await self._note(request)
+        return web.Response(
+            text="<result><id>1</id><lang>fr</lang><mx_cur_play_menu>137</mx_cur_play_menu>"
+            "<mx_cur_play_name>FIP</mx_cur_play_name></result>"
         )
 
     async def ok(self, request):

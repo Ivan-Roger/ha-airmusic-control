@@ -25,10 +25,14 @@ from .api import (
     MenuItem,
     PlayInfo,
     PODCAST_MENU_ID,
+    PODCAST_PREFIX,
+    SID_AMBIGUOUS,
     apply_fm_status,
+    init_source,
     playinfo_source,
     station_source,
 )
+from .const import CONF_LANGUAGE, DEFAULT_LANGUAGE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +40,8 @@ MENU_RETRY_SECONDS = 60
 # Failures tolerated before the entity turns unavailable (radio's web server
 # occasionally drops a request while busy).
 MAX_SOFT_FAILURES = 2
+# /init is re-read this often when /playinfo doesn't change.
+INIT_EVERY_POLLS = 3
 
 
 class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
@@ -60,6 +66,13 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
             ),
         )
         self.client = client
+        self.language: str = entry.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
+        # Last /init reply, and what /playinfo looked like when it was read.
+        self._init: dict[str, str] = {}
+        self._init_key: tuple | None = None
+        self._init_age = 0
+        # "podcast:..." id that resumes the last podcast episode seen.
+        self.last_podcast: str | None = None
         self.sources: list[MenuItem] = []
         # Source menu id -> its stations, in browsing order.
         self.stations: dict[str, list[MenuItem]] = {}
@@ -67,8 +80,8 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
         # Source menu id -> id of the last station played there.
         self.last_stations: dict[str, str] = {}
         self._menus_loaded = False
-        # Show being played: (episode duration, name)
-        self._podcast: tuple[int, str] | None = None
+        # Show being played: (episode duration, id, name)
+        self._podcast: tuple[int, str, str] | None = None
         self._menus_tried = 0.0
         self._failures = 0
         # Monotonic time until which a poll must not overwrite optimistic state.
@@ -116,17 +129,51 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
         except AirMusicConnectionError as err:
             _LOGGER.debug("Could not refresh stations: %s", err)
 
+    async def _read_init(self, info: PlayInfo) -> None:
+        """Ask the radio what is loaded, on changes and every few polls."""
+        if self.language == DEFAULT_LANGUAGE:
+            return
+        if info.sid == SID_AMBIGUOUS:
+            # Possibly standby, which /init would end. Nothing is loaded anyway.
+            self._init, self._init_key = {}, None
+            return
+        key = (
+            info.sid,
+            info.raw.get("title"),
+            info.raw.get("cur_play_mx_id"),
+            info.duration,
+        )
+        self._init_age += 1
+        if key == self._init_key and self._init_age < INIT_EVERY_POLLS:
+            return
+        try:
+            data = await self.client.get_init(self.language)
+        except AirMusicConnectionError as err:
+            _LOGGER.debug("Could not read /init: %s", err)
+            return
+        self._init, self._init_key, self._init_age = data, key, 0
+        if source := init_source(data):
+            self.current_source_id = source
+        podcast, episode = data.get("podcast_id"), data.get("episode_id")
+        if podcast and episode:
+            self.last_podcast = f"{PODCAST_PREFIX}podid={podcast}&epsoid={episode}"
+
     async def _podcast_name(self, duration: int) -> str:
         """/playinfo names nothing; the radio lists the current show first."""
-        if self._podcast and self._podcast[0] == duration:
-            return self._podcast[1]
+        podcast = self._init.get("podcast_id", "")
+        if self._podcast and self._podcast[:2] == (duration, podcast):
+            return self._podcast[2]
         try:
             shows = await self.client.list_podcasts(recent=True)
         except AirMusicConnectionError as err:
             _LOGGER.debug("Could not read podcast history: %s", err)
             return ""
-        name = shows[0].name if shows else ""
-        self._podcast = (duration, name)
+        # Without /init, assume the current show is listed first.
+        name = next(
+            (s.name for s in shows if s.id == podcast),
+            shows[0].name if shows else "",
+        )
+        self._podcast = (duration, podcast, name)
         return name
 
     # -- sources ------------------------------------------------------------
@@ -181,6 +228,10 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
                 return self.data
             raise UpdateFailed(str(err)) from err
         self._failures = 0
+        if info.powered and time.monotonic() >= self._hold_until:
+            await self._read_init(info)
+            if station := self._init.get("mx_cur_play_name"):
+                info = replace(info, station=info.station or station)
         if info.powered and self.in_fm_mode(info):
             try:
                 info = apply_fm_status(info, await self.client.get_fm_status())
@@ -212,5 +263,6 @@ class AirMusicCoordinator(DataUpdateCoordinator[PlayInfo]):
         if self.data is None:
             return
         self._hold_until = time.monotonic() + hold
+        self._init_key = None  # read /init again after a command
         self._generation += 1
         self.async_set_updated_data(replace(self.data, **changes))

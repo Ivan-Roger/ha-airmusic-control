@@ -28,6 +28,8 @@ and enter the radio's IP.
 - *FM auto-scan* button (replaces the radio's FM presets)
 - Podcasts: progress and seeking, play/pause, next/previous jump 30 s forward or 15 s back.
   A known episode can be played with `media_content_id: "podcast:podid=<id>&epsoid=<id>&podname=<name>"`
+- With *Radio language* set, the last podcast episode is kept in the `last_podcast` attribute;
+  pass it as `media_content_id` to resume it
 - Now-playing station / artist / title and artwork when the radio provides them (artwork unverified)
 
 ## Why it is more responsive
@@ -38,6 +40,8 @@ The radio's web server is single-threaded and slow. This integration:
 4. updates state **optimistically** and confirms with one debounced refresh.
 
 ## Options
+*Radio language* — see below. Off by default.
+
 *Maximum volume step* — the radio's volume range is 0–N. Reports differ (15 or 30);
 the default is 30. If setting 50 % gives full volume, set it to 15.
 Polling interval and request gap are also adjustable.
@@ -45,11 +49,15 @@ Polling interval and request gap are also adjustable.
 ## Known limitations / needs hardware validation
 - Measured on an FS2260 radio: each request takes about 1.5 s (sometimes 3.5 s), one at a time.
   That is the floor for how fast the radio reacts.
-- `/init` is never called: it changes the radio's language. Internet radio, DAB and podcasts are
-  recognised from `/playinfo`; for other sources the last one selected from Home Assistant is shown.
+- By default the current source is only known for internet radio, DAB and podcasts (from
+  `/playinfo`); otherwise the last one selected from Home Assistant is shown. Set the *Radio
+  language* option to read source and station with `/init`. **Choose the language the radio already
+  uses**: `/init` also sets it. `/init` also wakes a radio in standby, so it is only called while
+  something is loaded.
 - Power is a toggle key. On FS2260 firmware `sid 7` means either standby or on-but-silent, with
-  identical replies; the integration tells them apart by response time (about 1.9 s in standby,
-  0.8 s on). This is a heuristic: a slow network or different firmware can fool it.
+  identical replies from every endpoint tried; the integration tells them apart by response time
+  (median about 1.4-1.6 s in standby, under 0.9 s on). This is a heuristic: a slow network or
+  different firmware can fool it.
 - Podcast and Local Radio aren't offered as sources: selecting them doesn't change the audio.
 - The API is undocumented; `artist`, `song` and artwork fields were not seen on the FS2260. Enable debug logging for `custom_components.airmusic_control` and
   share `/playinfo` output from your IR200 to refine.
@@ -67,8 +75,8 @@ Polling interval and request gap are also adjustable.
 
 ### Source selection
 - [ ] Check it from Home Assistant (verified with the client and stand-ins for Home Assistant).
-- [ ] Detect FM, AUX and Bluetooth when selected on the radio or in the app; `/playinfo` doesn't
-  name them (`/init` does, see below).
+- [ ] Detect Bluetooth with nothing connected: `/init` reports nothing loaded.
+- [ ] Turn on with `/init` instead of the power toggle when a language is set (it only ever wakes).
 
 ### To add
 - [ ] List favourite and recent podcast shows in the media browser.
@@ -78,8 +86,6 @@ Polling interval and request gap are also adjustable.
 - [ ] Browse all internet radios, not just favourites. The app probably gets the list from the
   airable portal (not verified; this traffic does not go through the proxy).
 - [ ] Browse local radio.
-- [ ] Current source and station from `/init` (`mx_cur_play_menu`, `mx_cur_play_name`). Needs a
-  language option, because `/init?language=` changes the radio's language.
 - [ ] Artwork. The radio offers none, so it needs an online lookup (station logos, song covers).
 - [ ] Sleep timer (remote key 12, untested).
 

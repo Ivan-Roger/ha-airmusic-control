@@ -93,7 +93,7 @@ PODCAST_PREFIX = "podcast:"
 # identical replies. Only the speed differs: about 1.9 s in standby and 0.8 s
 # when on, so the median of the last few status requests tells them apart.
 SID_AMBIGUOUS = "7"
-STANDBY_LATENCY = 1.35
+STANDBY_LATENCY = 1.15
 LATENCY_SAMPLES = 3
 
 
@@ -269,6 +269,16 @@ def parse_frequency(text: str) -> float | None:
     if match and FM_MIN_MHZ <= float(match[1]) <= FM_MAX_MHZ:
         return float(match[1])
     return None
+
+
+def init_source(data: dict[str, str]) -> str | None:
+    """Menu id of the current source in an /init reply, if anything is loaded."""
+    menu = data.get("mx_cur_play_menu")
+    # Favourites menus stand for their source.
+    return {
+        DAB_FAVORITES_MENU_ID: DAB_MENU_ID,
+        IR_FAVORITES_MENU_ID: IR_MENU_ID,
+    }.get(menu, menu) or None
 
 
 def apply_fm_status(info: PlayInfo, fm: dict[str, str]) -> PlayInfo:
@@ -458,6 +468,18 @@ class AirMusicClient:
 
     async def get_system_info(self) -> dict[str, str]:
         root = parse_xml(await self.get("/GetSystemInfo", priority=PRIO_BACKGROUND))
+        return _flat(root) if root is not None else {}
+
+    async def get_init(self, language: str, *, priority: int = PRIO_POLL) -> dict[str, str]:
+        """Current source and station.
+
+        This also sets the radio's language: pass the one it already uses.
+        It WAKES a radio in standby: only call it when /playinfo proves the
+        radio is on (sid other than 7).
+        """
+        root = parse_xml(
+            await self.get(f"/init?language={quote(language)}", priority=priority)
+        )
         return _flat(root) if root is not None else {}
 
     # -- menus --------------------------------------------------------------
