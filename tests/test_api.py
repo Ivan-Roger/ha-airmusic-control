@@ -173,3 +173,9 @@ async def test_init(radio):
     assert radio.log[-1] == "/init?language=fr"
     assert api.init_source(data) == "91" and data["mx_cur_play_name"] == "FIP"
     assert api.init_source({"lang": "fr"}) is None
+
+
+async def test_dlna_detection(radio):
+    assert await radio.client.has_dlna()
+    radio.client.dlna_url = "http://127.0.0.1:1"
+    assert not await radio.client.has_dlna()

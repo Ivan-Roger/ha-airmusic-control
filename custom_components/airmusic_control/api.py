@@ -25,7 +25,7 @@ from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
-from urllib.parse import parse_qs, quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 import aiohttp
 
@@ -601,10 +601,6 @@ class AirMusicClient:
             await self.get(f"/AddRadioStation?name={quote(name)}&url={quote(url, safe='')}")
         )
 
-    async def local_play(self, url: str) -> None:
-        """Legacy 'play this URL' endpoint (fallback when DLNA is unavailable)."""
-        await self.get(f"/LocalPlay?url={quote(url, safe='')}")
-
     # -- DLNA (port 52525) --------------------------------------------------
 
     async def _soap(self, action: str, args: str) -> None:
@@ -626,6 +622,18 @@ class AirMusicClient:
                 "SOAPACTION": f'"urn:schemas-upnp-org:service:AVTransport:1#{action}"',
             },
         )
+
+    async def has_dlna(self) -> bool:
+        """Whether URLs can be played: some firmware has no DLNA renderer."""
+        address = urlsplit(self.dlna_url)
+        try:
+            _, writer = await asyncio.wait_for(
+                asyncio.open_connection(address.hostname, address.port), timeout=3
+            )
+        except (OSError, asyncio.TimeoutError):
+            return False
+        writer.close()
+        return True
 
     async def play_url(self, url: str) -> None:
         """Play an arbitrary audio URL through the radio's DLNA renderer."""

@@ -376,7 +376,14 @@ class AirMusicPlayer(
     # -- media --------------------------------------------------------------
 
     async def async_play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
-        if media_source.is_media_source_id(media_id):
+        is_source = media_source.is_media_source_id(media_id)
+        # Refuse before waking the radio if it has no way to play a URL.
+        if is_source or media_id.startswith(("http://", "https://")):
+            if not await self._client.has_dlna():
+                raise HomeAssistantError(
+                    "This radio can't play URLs: its DLNA renderer (port 52525) is not available"
+                )
+        if is_source:
             item = await media_source.async_resolve_media(self.hass, media_id, self.entity_id)
             media_id = async_process_play_media_url(self.hass, item.url)
             media_type = MediaType.MUSIC
@@ -409,11 +416,7 @@ class AirMusicPlayer(
             )
         elif media_id.startswith(("http://", "https://")):
             url = async_process_play_media_url(self.hass, media_id)
-            try:
-                await self._run(self._client.play_url(url))
-            except HomeAssistantError:
-                _LOGGER.debug("DLNA play failed, trying /LocalPlay")
-                await self._run(self._client.local_play(url))
+            await self._run(self._client.play_url(url))
         else:
             raise HomeAssistantError(f"Unsupported media: {media_type} {media_id}")
         self.coordinator.apply(hold=3, state="buffering")
@@ -439,10 +442,11 @@ class AirMusicPlayer(
             for source_id in FOLDER_TITLES
             if self.coordinator.stations.get(source_id)
         ]
-        try:
-            children.append(await media_source.async_browse_media(self.hass, None))
-        except Exception:  # noqa: BLE001 - media sources are optional
-            pass
+        if await self._client.has_dlna():
+            try:
+                children.append(await media_source.async_browse_media(self.hass, None))
+            except Exception:  # noqa: BLE001 - media sources are optional
+                pass
         return BrowseMedia(
             title=self.name or "AirMusic",
             media_class=MediaClass.DIRECTORY,
