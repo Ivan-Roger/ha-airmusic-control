@@ -1,6 +1,7 @@
 {
   "domain": "airmusic_control",
   "name": "AirMusic Control",
+  "categories": ["media_entertainment.music_radio_services"],
   "codeowners": [],
   "config_flow": true,
   "dependencies": ["media_source"],
