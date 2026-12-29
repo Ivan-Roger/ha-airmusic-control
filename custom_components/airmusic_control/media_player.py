@@ -83,16 +83,17 @@ class AirMusicPlayer(
         self._client = coordinator.client
         self._max_vol = entry.options.get(CONF_MAX_VOLUME, DEFAULT_MAX_VOLUME)
         self._attr_unique_id = entry.unique_id or entry.entry_id
-        info = DeviceInfo(
+        connections: set[tuple[str, str]] = set()
+        if entry.unique_id and len(entry.unique_id) == 12:
+            mac = ":".join(entry.unique_id[i : i + 2] for i in range(0, 12, 2))
+            connections.add((CONNECTION_NETWORK_MAC, mac))
+        self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, self._attr_unique_id)},
+            connections=connections,
             name=entry.title,
             manufacturer="Frontier Silicon (AirMusic)",
             configuration_url=f"http://{coordinator.client.host}/",
         )
-        if entry.unique_id and len(entry.unique_id) == 12:
-            mac = ":".join(entry.unique_id[i : i + 2] for i in range(0, 12, 2))
-            info["connections"] = {(CONNECTION_NETWORK_MAC, mac)}
-        self._attr_device_info = info
         self._volume_target: tuple[int, bool] | None = None
         self._volume_lock = asyncio.Lock()
 

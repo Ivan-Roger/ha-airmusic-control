@@ -4,10 +4,10 @@
   "codeowners": [],
   "config_flow": true,
   "dependencies": ["media_source"],
-  "documentation": "https://github.com/example/airmusic-control",
+  "documentation": "https://github.com/Ivan-Roger/ha-airmusic-control",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/example/airmusic-control/issues",
+  "issue_tracker": "https://github.com/Ivan-Roger/ha-airmusic-control/issues",
   "requirements": [],
   "version": "0.1.0"
 }
